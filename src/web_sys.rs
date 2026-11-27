@@ -2710,12 +2710,10 @@ impl HasContext for Context {
     unsafe fn buffer_data_u8_slice(&self, target: u32, data: &[u8], usage: u32) {
         match self.raw {
             RawRenderingContext::WebGl1(ref gl) => {
-                let array = js_sys::Uint8Array::view(data);
-                gl.buffer_data_with_array_buffer_view(target, &array, usage);
+                gl.buffer_data_with_u8_array(target, data, usage);
             }
             RawRenderingContext::WebGl2(ref gl) => {
-                let array = js_sys::Uint8Array::view(data);
-                gl.buffer_data_with_array_buffer_view(target, &array, usage);
+                gl.buffer_data_with_u8_array(target, data, usage);
             }
         }
     }
@@ -2727,12 +2725,10 @@ impl HasContext for Context {
     unsafe fn buffer_sub_data_u8_slice(&self, target: u32, offset: i32, src_data: &[u8]) {
         match self.raw {
             RawRenderingContext::WebGl1(ref gl) => {
-                let array = js_sys::Uint8Array::view(src_data);
-                gl.buffer_sub_data_with_i32_and_array_buffer_view(target, offset, &array);
+                gl.buffer_sub_data_with_i32_and_u8_array(target, offset, src_data);
             }
             RawRenderingContext::WebGl2(ref gl) => {
-                let array = js_sys::Uint8Array::view(src_data);
-                gl.buffer_sub_data_with_i32_and_array_buffer_view(target, offset, &array);
+                gl.buffer_sub_data_with_i32_and_u8_array(target, offset, src_data);
             }
         }
     }
@@ -2750,8 +2746,7 @@ impl HasContext for Context {
         match self.raw {
             RawRenderingContext::WebGl1(ref _gl) => panic!("get_buffer_sub_data not supported"),
             RawRenderingContext::WebGl2(ref gl) => {
-                let array = js_sys::Uint8Array::view(dst_data);
-                gl.get_buffer_sub_data_with_i32_and_array_buffer_view(target, offset, &array);
+                gl.get_buffer_sub_data_with_i32_and_u8_array(target, offset, dst_data);
             }
         }
     }
@@ -4078,9 +4073,19 @@ impl HasContext for Context {
             RawRenderingContext::WebGl1(ref gl) => {
                 match pixels {
                     PixelUnpackData::BufferOffset(_offset) => panic!("Tex image 2D with offset is not supported"),
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_array_buffer_view(
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_image_2d(
+                        gl,
+                        target,
+                        level,
+                        internal_format,
+                        [width, height],
+                        border,
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl
+                        .tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_array_buffer_view(
                             target,
                             level,
                             internal_format,
@@ -4089,9 +4094,8 @@ impl HasContext for Context {
                             border,
                             format,
                             ty,
-                            data.as_ref(),
-                        )
-                    }
+                            None,
+                        ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -4109,9 +4113,19 @@ impl HasContext for Context {
                             ty,
                             offset as i32,
                         ),
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_array_buffer_view(
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_image_2d(
+                        gl,
+                        target,
+                        level,
+                        internal_format,
+                        [width, height],
+                        border,
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl
+                        .tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_array_buffer_view(
                             target,
                             level,
                             internal_format,
@@ -4120,9 +4134,8 @@ impl HasContext for Context {
                             border,
                             format,
                             ty,
-                            data.as_ref(),
-                        )
-                    }
+                            None,
+                        ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -4152,28 +4165,25 @@ impl HasContext for Context {
         _image_size: i32,
         pixels: &[u8],
     ) {
-        let src_data = js_sys::Uint8Array::view(pixels);
         match self.raw {
-            RawRenderingContext::WebGl1(ref gl) => gl
-                .compressed_tex_image_2d_with_array_buffer_view(
-                    target,
-                    level,
-                    internal_format as u32,
-                    width,
-                    height,
-                    border,
-                    &src_data,
-                ),
-            RawRenderingContext::WebGl2(ref gl) => gl
-                .compressed_tex_image_2d_with_array_buffer_view(
-                    target,
-                    level,
-                    internal_format as u32,
-                    width,
-                    height,
-                    border,
-                    &src_data,
-                ),
+            RawRenderingContext::WebGl1(ref gl) => gl.compressed_tex_image_2d_with_u8_array(
+                target,
+                level,
+                internal_format as u32,
+                width,
+                height,
+                border,
+                pixels,
+            ),
+            RawRenderingContext::WebGl2(ref gl) => gl.compressed_tex_image_2d_with_u8_array(
+                target,
+                level,
+                internal_format as u32,
+                width,
+                height,
+                border,
+                pixels,
+            ),
         }
     }
 
@@ -4206,21 +4216,29 @@ impl HasContext for Context {
                         ty,
                         offset as i32,
                     ),
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_image_3d_with_opt_array_buffer_view(
-                            target,
-                            level,
-                            internal_format,
-                            width,
-                            height,
-                            depth,
-                            border,
-                            format,
-                            ty,
-                            data.as_ref(),
-                        )
-                    }
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_image_3d(
+                        gl,
+                        target,
+                        level,
+                        internal_format,
+                        [width, height, depth],
+                        border,
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl.tex_image_3d_with_opt_array_buffer_view(
+                        target,
+                        level,
+                        internal_format,
+                        width,
+                        height,
+                        depth,
+                        border,
+                        format,
+                        ty,
+                        None,
+                    ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -4239,22 +4257,20 @@ impl HasContext for Context {
         _image_size: i32,
         pixels: &[u8],
     ) {
-        let src_data = js_sys::Uint8Array::view(pixels);
         match self.raw {
             RawRenderingContext::WebGl1(_) => {
                 panic!("Compressed 3D textures are not supported.")
             }
-            RawRenderingContext::WebGl2(ref gl) => gl
-                .compressed_tex_image_3d_with_array_buffer_view(
-                    target,
-                    level,
-                    internal_format as u32,
-                    width,
-                    height,
-                    depth,
-                    border,
-                    &src_data,
-                ),
+            RawRenderingContext::WebGl2(ref gl) => gl.compressed_tex_image_3d_with_u8_array(
+                target,
+                level,
+                internal_format as u32,
+                width,
+                height,
+                depth,
+                border,
+                pixels,
+            ),
         }
     }
 
@@ -5001,12 +5017,20 @@ impl HasContext for Context {
                     PixelUnpackData::BufferOffset(_) => {
                         panic!("Sub image 2D pixel buffer offset is not supported");
                     }
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_array_buffer_view(
-                            target, level, x_offset, y_offset, width, height, format, ty, data.as_ref(),
-                        )
-                    }
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_sub_image_2d(
+                        gl,
+                        target,
+                        level,
+                        [x_offset, y_offset],
+                        [width, height],
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl
+                        .tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_array_buffer_view(
+                            target, level, x_offset, y_offset, width, height, format, ty, None,
+                        ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -5024,12 +5048,20 @@ impl HasContext for Context {
                             ty,
                             offset as i32,
                         ),
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_array_buffer_view(
-                            target, level, x_offset, y_offset, width, height, format, ty, data.as_ref()
-                        )
-                    }
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_sub_image_2d(
+                        gl,
+                        target,
+                        level,
+                        [x_offset, y_offset],
+                        [width, height],
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl
+                        .tex_sub_image_2d_with_i32_and_i32_and_u32_and_type_and_opt_array_buffer_view(
+                            target, level, x_offset, y_offset, width, height, format, ty, None,
+                        ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -5084,12 +5116,15 @@ impl HasContext for Context {
                 CompressedPixelUnpackData::BufferRange(_) => {
                     panic!("Compressed sub image 2D pixel buffer range is not supported");
                 }
-                CompressedPixelUnpackData::Slice(data) => {
-                    let data = texture_data_view(BYTE, data);
-                    gl.compressed_tex_sub_image_2d_with_array_buffer_view(
-                        target, level, x_offset, y_offset, width, height, format, &data,
-                    )
-                }
+                CompressedPixelUnpackData::Slice(data) => texels::compressed_tex_sub_image_2d(
+                    gl,
+                    target,
+                    level,
+                    [x_offset, y_offset],
+                    [width, height],
+                    format,
+                    data,
+                ),
             },
             RawRenderingContext::WebGl2(ref gl) => match pixels {
                 CompressedPixelUnpackData::BufferRange(range) => gl
@@ -5104,12 +5139,15 @@ impl HasContext for Context {
                         (range.end - range.start) as i32,
                         range.start as i32,
                     ),
-                CompressedPixelUnpackData::Slice(data) => {
-                    let data = texture_data_view(BYTE, data);
-                    gl.compressed_tex_sub_image_2d_with_array_buffer_view(
-                        target, level, x_offset, y_offset, width, height, format, &data,
-                    )
-                }
+                CompressedPixelUnpackData::Slice(data) => texels::compressed_tex_sub_image_2d(
+                    gl,
+                    target,
+                    level,
+                    [x_offset, y_offset],
+                    [width, height],
+                    format,
+                    data,
+                ),
             },
         }
     }
@@ -5147,22 +5185,20 @@ impl HasContext for Context {
                         ty,
                         offset as i32,
                     ),
-                    PixelUnpackData::Slice(data) => {
-                        let data = data.map(|data| texture_data_view(ty, data));
-                        gl.tex_sub_image_3d_with_opt_array_buffer_view(
-                            target,
-                            level,
-                            x_offset,
-                            y_offset,
-                            z_offset,
-                            width,
-                            height,
-                            depth,
-                            format,
-                            ty,
-                            data.as_ref(),
-                        )
-                    }
+                    PixelUnpackData::Slice(Some(data)) => texels::tex_sub_image_3d(
+                        gl,
+                        target,
+                        level,
+                        [x_offset, y_offset, z_offset],
+                        [width, height, depth],
+                        format,
+                        ty,
+                        data,
+                    ),
+                    PixelUnpackData::Slice(None) => gl.tex_sub_image_3d_with_opt_array_buffer_view(
+                        target, level, x_offset, y_offset, z_offset, width, height, depth, format,
+                        ty, None,
+                    ),
                 }
                 .unwrap(); // TODO: Handle return value?
             }
@@ -5201,13 +5237,15 @@ impl HasContext for Context {
                         (range.end - range.start) as i32,
                         range.start as i32,
                     ),
-                CompressedPixelUnpackData::Slice(data) => {
-                    let data = texture_data_view(BYTE, data);
-                    gl.compressed_tex_sub_image_3d_with_array_buffer_view(
-                        target, level, x_offset, y_offset, z_offset, width, height, depth, format,
-                        &data,
-                    )
-                }
+                CompressedPixelUnpackData::Slice(data) => texels::compressed_tex_sub_image_3d(
+                    gl,
+                    target,
+                    level,
+                    [x_offset, y_offset, z_offset],
+                    [width, height, depth],
+                    format,
+                    data,
+                ),
             },
         }
     }
@@ -5820,31 +5858,12 @@ impl HasContext for Context {
                     .unwrap(),
             },
             PixelPackData::Slice(data) => {
-                let data = data.map(|data| texture_data_view(gltype, data));
-                match self.raw {
-                    RawRenderingContext::WebGl1(ref gl) => gl
-                        .read_pixels_with_opt_array_buffer_view(
-                            x,
-                            y,
-                            width,
-                            height,
-                            format,
-                            gltype,
-                            data.as_ref(),
-                        )
-                        .unwrap(),
-                    RawRenderingContext::WebGl2(ref gl) => gl
-                        .read_pixels_with_opt_array_buffer_view(
-                            x,
-                            y,
-                            width,
-                            height,
-                            format,
-                            gltype,
-                            data.as_ref(),
-                        )
-                        .unwrap(),
-                }
+                let gl: &js_sys::Object = match self.raw {
+                    RawRenderingContext::WebGl1(ref gl) => gl,
+                    RawRenderingContext::WebGl2(ref gl) => gl,
+                };
+                let data = data.expect("WebGL reads pixels only into an array");
+                texels::read_pixels(gl, [x, y], [width, height], format, gltype, data).unwrap()
             }
         }
     }
@@ -6258,58 +6277,459 @@ impl HasContext for Context {
     }
 }
 
-/// Sending texture data requires different data views for different data types.
-/// This function reinterprets the byte data into the correct type for the texture.
-/// The lookup is generated from this table: https://www.khronos.org/registry/webgl/specs/latest/2.0/#TEXTURE_PIXELS_TYPE_TABLE
-unsafe fn texture_data_view(ty: u32, bytes: &[u8]) -> js_sys::Object {
+/// The calls that hand WebGL bytes of the wasm instance's memory as texels, or
+/// have it fill them.
+///
+/// WebGL takes texels as a typed array, a view of the instance's memory, which
+/// the memory's growth detaches: a detached view holds no bytes, so WebGL then
+/// reads or writes none. A view made in one call into JavaScript and handed to
+/// WebGL in another can be detached by then, since wasm-bindgen keeps the free
+/// slots of its table of JS values in a Rust vector, and storing the view in
+/// that table can grow it and so the memory. The bindings here take a slice
+/// instead, so their glue makes the view inside the call that hands it to
+/// WebGL, as web-sys's `_u8_array` bindings do for bytes. WebGL wants the array
+/// of the type its texel type names (the table at
+/// https://registry.khronos.org/webgl/specs/latest/2.0/#TEXTURE_PIXELS_TYPE_TABLE),
+/// so there are bindings for each.
+mod texels {
+    use super::*;
     use std::mem::size_of;
-    use std::slice::from_raw_parts;
+    use wasm_bindgen::{JsCast, JsValue};
 
-    match ty {
-        BYTE => {
-            let data = from_raw_parts(bytes.as_ptr() as *const i8, bytes.len() / size_of::<i8>());
-            js_sys::Int8Array::view(data).into()
+    macro_rules! bindings {
+        ($($module:ident: $t:ty),*) => {$(
+            mod $module {
+                use wasm_bindgen::prelude::*;
+
+                #[wasm_bindgen]
+                extern "C" {
+                    /// A WebGL or WebGL 2 context.
+                    pub type Context;
+
+                    #[wasm_bindgen(method, catch, js_name = texImage2D)]
+                    pub fn tex_image_2d(
+                        this: &Context,
+                        target: u32,
+                        level: i32,
+                        internal_format: i32,
+                        width: i32,
+                        height: i32,
+                        border: i32,
+                        format: u32,
+                        ty: u32,
+                        pixels: &[$t],
+                    ) -> Result<(), JsValue>;
+                    #[wasm_bindgen(method, catch, js_name = texSubImage2D)]
+                    pub fn tex_sub_image_2d(
+                        this: &Context,
+                        target: u32,
+                        level: i32,
+                        x_offset: i32,
+                        y_offset: i32,
+                        width: i32,
+                        height: i32,
+                        format: u32,
+                        ty: u32,
+                        pixels: &[$t],
+                    ) -> Result<(), JsValue>;
+                    #[wasm_bindgen(method, catch, js_name = texImage3D)]
+                    pub fn tex_image_3d(
+                        this: &Context,
+                        target: u32,
+                        level: i32,
+                        internal_format: i32,
+                        width: i32,
+                        height: i32,
+                        depth: i32,
+                        border: i32,
+                        format: u32,
+                        ty: u32,
+                        pixels: &[$t],
+                    ) -> Result<(), JsValue>;
+                    #[wasm_bindgen(method, catch, js_name = texSubImage3D)]
+                    pub fn tex_sub_image_3d(
+                        this: &Context,
+                        target: u32,
+                        level: i32,
+                        x_offset: i32,
+                        y_offset: i32,
+                        z_offset: i32,
+                        width: i32,
+                        height: i32,
+                        depth: i32,
+                        format: u32,
+                        ty: u32,
+                        pixels: &[$t],
+                    ) -> Result<(), JsValue>;
+                    #[wasm_bindgen(method, catch, js_name = readPixels)]
+                    pub fn read_pixels(
+                        this: &Context,
+                        x: i32,
+                        y: i32,
+                        width: i32,
+                        height: i32,
+                        format: u32,
+                        ty: u32,
+                        pixels: &mut [$t],
+                    ) -> Result<(), JsValue>;
+                }
+            }
+        )*};
+    }
+
+    bindings!(int8: i8, uint8: u8, int16: i16, uint16: u16, int32: i32, uint32: u32, float32: f32);
+
+    /// The element of the typed array WebGL takes texels of a type in.
+    #[derive(Clone, Copy)]
+    enum Element {
+        I8,
+        U8,
+        I16,
+        U16,
+        I32,
+        U32,
+        F32,
+    }
+
+    impl Element {
+        fn of(ty: u32) -> Element {
+            match ty {
+                BYTE => Element::I8,
+                SHORT => Element::I16,
+                UNSIGNED_SHORT
+                | UNSIGNED_SHORT_5_6_5
+                | UNSIGNED_SHORT_5_5_5_1
+                | UNSIGNED_SHORT_4_4_4_4
+                | HALF_FLOAT
+                | HALF_FLOAT_OES => Element::U16,
+                INT => Element::I32,
+                UNSIGNED_INT
+                | UNSIGNED_INT_5_9_9_9_REV
+                | UNSIGNED_INT_2_10_10_10_REV
+                | UNSIGNED_INT_10F_11F_11F_REV
+                | UNSIGNED_INT_24_8 => Element::U32,
+                FLOAT => Element::F32,
+                _ => Element::U8,
+            }
         }
 
-        SHORT => {
-            #[allow(clippy::cast_ptr_alignment)]
-            let data = from_raw_parts(bytes.as_ptr() as *const i16, bytes.len() / size_of::<i16>());
-            js_sys::Int16Array::view(data).into()
+        fn size(self) -> usize {
+            match self {
+                Element::I8 | Element::U8 => 1,
+                Element::I16 | Element::U16 => 2,
+                Element::I32 | Element::U32 | Element::F32 => 4,
+            }
         }
 
-        UNSIGNED_SHORT
-        | UNSIGNED_SHORT_5_6_5
-        | UNSIGNED_SHORT_5_5_5_1
-        | UNSIGNED_SHORT_4_4_4_4
-        | HALF_FLOAT
-        | HALF_FLOAT_OES => {
-            #[allow(clippy::cast_ptr_alignment)]
-            let data = from_raw_parts(bytes.as_ptr() as *const u16, bytes.len() / size_of::<u16>());
-            js_sys::Uint16Array::view(data).into()
+        /// Whether `bytes` start where an array of these may.
+        fn aligns(self, bytes: &[u8]) -> bool {
+            bytes.as_ptr().align_offset(self.size()) == 0
         }
+    }
 
-        INT => {
-            #[allow(clippy::cast_ptr_alignment)]
-            let data = from_raw_parts(bytes.as_ptr() as *const i32, bytes.len() / size_of::<i32>());
-            js_sys::Int32Array::view(data).into()
+    /// Words that hold a copy of `bytes`, aligned for any element.
+    fn aligned(bytes: &[u8]) -> Vec<u32> {
+        let mut words = vec![0; bytes.len().div_ceil(4)];
+        as_bytes(&mut words)[..bytes.len()].copy_from_slice(bytes);
+        words
+    }
+
+    fn as_bytes(words: &mut [u32]) -> &mut [u8] {
+        // SAFETY: the words' bytes, which any bits are valid for.
+        unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast(), words.len() * 4) }
+    }
+
+    /// Evaluates `$call` with `$m` the module of the bindings for
+    /// `$element`'s arrays and `$texels` the bytes `$bytes` as its elements,
+    /// which `$from_raw_parts` makes from the bytes' `$ptr`
+    /// (`from_raw_parts` from `as_ptr`, or `from_raw_parts_mut` from
+    /// `as_mut_ptr`): the bytes start where an array of them may.
+    macro_rules! typed {
+        ($element:expr, $from_raw_parts:ident($bytes:ident.$ptr:ident()), |$m:ident, $texels:ident| $call:expr) => {{
+            let bytes = $bytes;
+            macro_rules! cast {
+                ($t:ty) => {
+                    // SAFETY: the caller checked that the bytes are aligned,
+                    // and the elements are numbers, which any bits are
+                    // valid for.
+                    unsafe {
+                        std::slice::$from_raw_parts(
+                            bytes.$ptr().cast::<$t>(),
+                            bytes.len() / size_of::<$t>(),
+                        )
+                    }
+                };
+            }
+            match $element {
+                Element::I8 => {
+                    use int8 as $m;
+                    let $texels = cast!(i8);
+                    $call
+                }
+                Element::U8 => {
+                    use uint8 as $m;
+                    let $texels = cast!(u8);
+                    $call
+                }
+                Element::I16 => {
+                    use int16 as $m;
+                    let $texels = cast!(i16);
+                    $call
+                }
+                Element::U16 => {
+                    use uint16 as $m;
+                    let $texels = cast!(u16);
+                    $call
+                }
+                Element::I32 => {
+                    use int32 as $m;
+                    let $texels = cast!(i32);
+                    $call
+                }
+                Element::U32 => {
+                    use uint32 as $m;
+                    let $texels = cast!(u32);
+                    $call
+                }
+                Element::F32 => {
+                    use float32 as $m;
+                    let $texels = cast!(f32);
+                    $call
+                }
+            }
+        }};
+    }
+
+    pub(super) fn tex_image_2d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        internal_format: i32,
+        [width, height]: [i32; 2],
+        border: i32,
+        format: u32,
+        ty: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        let element = Element::of(ty);
+        if !element.aligns(bytes) {
+            let size = [width, height];
+            let mut copy = aligned(bytes);
+            let bytes = &as_bytes(&mut copy)[..bytes.len()];
+            return tex_image_2d(
+                gl,
+                target,
+                level,
+                internal_format,
+                size,
+                border,
+                format,
+                ty,
+                bytes,
+            );
         }
+        typed!(element, from_raw_parts(bytes.as_ptr()), |m, texels| gl
+            .unchecked_ref::<m::Context>()
+            .tex_image_2d(
+                target,
+                level,
+                internal_format,
+                width,
+                height,
+                border,
+                format,
+                ty,
+                texels
+            ))
+    }
 
-        UNSIGNED_INT
-        | UNSIGNED_INT_5_9_9_9_REV
-        | UNSIGNED_INT_2_10_10_10_REV
-        | UNSIGNED_INT_10F_11F_11F_REV
-        | UNSIGNED_INT_24_8 => {
-            #[allow(clippy::cast_ptr_alignment)]
-            let data = from_raw_parts(bytes.as_ptr() as *const u32, bytes.len() / size_of::<u32>());
-            js_sys::Uint32Array::view(data).into()
+    pub(super) fn tex_sub_image_2d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        [x, y]: [i32; 2],
+        [width, height]: [i32; 2],
+        format: u32,
+        ty: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        let element = Element::of(ty);
+        if !element.aligns(bytes) {
+            let mut copy = aligned(bytes);
+            let bytes = &as_bytes(&mut copy)[..bytes.len()];
+            return tex_sub_image_2d(
+                gl,
+                target,
+                level,
+                [x, y],
+                [width, height],
+                format,
+                ty,
+                bytes,
+            );
         }
+        typed!(element, from_raw_parts(bytes.as_ptr()), |m, texels| gl
+            .unchecked_ref::<m::Context>()
+            .tex_sub_image_2d(
+                target, level, x, y, width, height, format, ty, texels
+            ))
+    }
 
-        FLOAT => {
-            #[allow(clippy::cast_ptr_alignment)]
-            let data = from_raw_parts(bytes.as_ptr() as *const f32, bytes.len() / size_of::<f32>());
-            js_sys::Float32Array::view(data).into()
+    pub(super) fn tex_image_3d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        internal_format: i32,
+        [width, height, depth]: [i32; 3],
+        border: i32,
+        format: u32,
+        ty: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        let element = Element::of(ty);
+        if !element.aligns(bytes) {
+            let size = [width, height, depth];
+            let mut copy = aligned(bytes);
+            let bytes = &as_bytes(&mut copy)[..bytes.len()];
+            return tex_image_3d(
+                gl,
+                target,
+                level,
+                internal_format,
+                size,
+                border,
+                format,
+                ty,
+                bytes,
+            );
         }
+        typed!(element, from_raw_parts(bytes.as_ptr()), |m, texels| gl
+            .unchecked_ref::<m::Context>()
+            .tex_image_3d(
+                target,
+                level,
+                internal_format,
+                width,
+                height,
+                depth,
+                border,
+                format,
+                ty,
+                texels
+            ))
+    }
 
-        UNSIGNED_BYTE | _ => js_sys::Uint8Array::view(bytes).into(),
+    pub(super) fn tex_sub_image_3d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        [x, y, z]: [i32; 3],
+        [width, height, depth]: [i32; 3],
+        format: u32,
+        ty: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        let element = Element::of(ty);
+        if !element.aligns(bytes) {
+            let (offset, size) = ([x, y, z], [width, height, depth]);
+            let mut copy = aligned(bytes);
+            let bytes = &as_bytes(&mut copy)[..bytes.len()];
+            return tex_sub_image_3d(gl, target, level, offset, size, format, ty, bytes);
+        }
+        typed!(element, from_raw_parts(bytes.as_ptr()), |m, texels| gl
+            .unchecked_ref::<m::Context>()
+            .tex_sub_image_3d(
+                target, level, x, y, z, width, height, depth, format, ty, texels
+            ))
+    }
+
+    pub(super) fn read_pixels(
+        gl: &js_sys::Object,
+        [x, y]: [i32; 2],
+        [width, height]: [i32; 2],
+        format: u32,
+        ty: u32,
+        bytes: &mut [u8],
+    ) -> Result<(), JsValue> {
+        let element = Element::of(ty);
+        if !element.aligns(bytes) {
+            let mut copy = aligned(bytes);
+            let aligned = &mut as_bytes(&mut copy)[..bytes.len()];
+            let read = read_pixels(gl, [x, y], [width, height], format, ty, aligned);
+            bytes.copy_from_slice(aligned);
+            return read;
+        }
+        typed!(
+            element,
+            from_raw_parts_mut(bytes.as_mut_ptr()),
+            |m, texels| gl
+                .unchecked_ref::<m::Context>()
+                .read_pixels(x, y, width, height, format, ty, texels)
+        )
+    }
+
+    /// web-sys's `compressed_tex_sub_image_*d_with_u8_array` take the bytes
+    /// mutably.
+    mod compressed {
+        use wasm_bindgen::prelude::*;
+
+        #[wasm_bindgen]
+        extern "C" {
+            /// A WebGL or WebGL 2 context.
+            pub type Context;
+
+            #[wasm_bindgen(method, js_name = compressedTexSubImage2D)]
+            pub fn compressed_tex_sub_image_2d(
+                this: &Context,
+                target: u32,
+                level: i32,
+                x_offset: i32,
+                y_offset: i32,
+                width: i32,
+                height: i32,
+                format: u32,
+                data: &[u8],
+            );
+            #[wasm_bindgen(method, js_name = compressedTexSubImage3D)]
+            pub fn compressed_tex_sub_image_3d(
+                this: &Context,
+                target: u32,
+                level: i32,
+                x_offset: i32,
+                y_offset: i32,
+                z_offset: i32,
+                width: i32,
+                height: i32,
+                depth: i32,
+                format: u32,
+                data: &[u8],
+            );
+        }
+    }
+
+    pub(super) fn compressed_tex_sub_image_2d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        [x, y]: [i32; 2],
+        [width, height]: [i32; 2],
+        format: u32,
+        data: &[u8],
+    ) {
+        gl.unchecked_ref::<compressed::Context>()
+            .compressed_tex_sub_image_2d(target, level, x, y, width, height, format, data)
+    }
+
+    pub(super) fn compressed_tex_sub_image_3d(
+        gl: &js_sys::Object,
+        target: u32,
+        level: i32,
+        [x, y, z]: [i32; 3],
+        [width, height, depth]: [i32; 3],
+        format: u32,
+        data: &[u8],
+    ) {
+        gl.unchecked_ref::<compressed::Context>()
+            .compressed_tex_sub_image_3d(target, level, x, y, z, width, height, depth, format, data)
     }
 }
